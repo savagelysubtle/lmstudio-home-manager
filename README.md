@@ -161,7 +161,7 @@ home = "D:\\ProgramData\\LM Studio"
 # Optional: Override path for models only
 # models = "D:\\ProgramData\\LM Studio\\models"
 
-# Optional: Override path for session cache only  
+# Optional: Override path for session cache only
 # cache = "D:\\ProgramData\\LM Studio\\cache"
 
 [cleanup]
