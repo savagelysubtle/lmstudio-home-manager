@@ -9,28 +9,37 @@
 
 [LM Studio](https://lmstudio.ai/) is a popular desktop application for running local LLMs. Unlike most developer tools, it **hardcodes its data directory** location and doesn't respect environment variables for configuration.
 
-| Tool | Configurable? | Environment Variable |
-|------|---------------|---------------------|
-| Ollama | ✅ Yes | `OLLAMA_MODELS` |
-| Cargo (Rust) | ✅ Yes | `CARGO_HOME` |
-| pip | ✅ Yes | `PIP_CACHE_DIR` |
-| uv | ✅ Yes | `UV_CACHE_DIR` |
-| **LM Studio** | ❌ **No** | *None* |
+| Tool      | Configurable? | Environment Variable   |
+|-----------|---------------|------------------------|
+| Ollama    | ✅ Yes        | `OLLAMA_MODELS`        |
+| Cargo     | ✅ Yes        | `CARGO_HOME`           |
+| pip       | ✅ Yes        | `PIP_CACHE_DIR`        |
+| uv        | ✅ Yes        | `UV_CACHE_DIR`         |
+| **LM Studio** | ❌ **No** | *None*                |
+
+LM Studio typically stores:
+
+- **Binary / app**: `%LOCALAPPDATA%\Programs\LM Studio\LM Studio.exe`
+- **Operational data** (settings, manifests, chats, etc.): `C:\Users\<You>\.lmstudio` or `C:\Users\<You>\.cache\lm-studio`
+- **Models**: under those same folders (`models/`), which can be tens of GB each.[19][27]
 
 ### Why This Matters
 
-1. **Disk Space Management**: LLM models are **massive** (7-70GB+ each). Users with small C: drives (SSDs) need to store them elsewhere.
-2. **Multi-Drive Setups**: Many users have fast SSD (C:) for OS/apps and large HDD (D:, E:) for data.
-3. **Session Cache Bloat**: LM Studio's `.session_cache` folder can grow to **100-300GB** without user awareness.
+1. **Disk space management**: LLM models are **massive** (7–70GB+ each). Users with small C: SSDs need to store them elsewhere.
+2. **Multi-drive setups**: Many users have fast SSD (C:) for OS/apps and large HDD/SSD (D:, E:) for data.
+3. **Session cache bloat**: LM Studio's `.session_cache` folder can easily grow to **100–300GB** without user awareness.
 
-**Related GitHub Issue**: [lmstudio-ai/lmstudio-bug-tracker#230](https://github.com/lmstudio-ai/lmstudio-bug-tracker/issues/230)
+**Related GitHub issue**: [lmstudio-ai/lmstudio-bug-tracker #230](https://github.com/lmstudio-ai/lmstudio-bug-tracker/issues/230)[4]
 
 ## Solution
 
 This tool provides a workaround by:
-1. **Managing filesystem junctions** (Windows) or **symlinks** (Unix) to redirect LM Studio's data directory
-2. **Monitoring and cleaning up session cache** that can grow very large
-3. **Providing a launcher** that ensures proper setup before starting LM Studio
+
+1. **Managing filesystem junctions** (Windows) or **symlinks** (Unix) to redirect LM Studio's data directory.
+2. **Monitoring and cleaning up session cache** that can grow very large.
+3. **Providing a launcher** that ensures proper setup before starting LM Studio.
+
+On Windows, the tool uses `mklink /J` (directory junctions). On Unix, standard symbolic links are used.[44][1]
 
 ## Installation
 
@@ -61,11 +70,13 @@ notepad $PROFILE
 
 ## Quick Start
 
-```bash
-# 1. Set your preferred LM Studio data location
-setx LM_STUDIO_HOME "D:\ProgramData\LM Studio"
+For a **Roaming AppData** privacy-focused layout on Windows:
 
-# 2. Run setup to create the junction
+```powershell
+# 1. Set your preferred LM Studio data location
+setx LM_STUDIO_HOME "C:\Users\<You>\AppData\Roaming\LM Studio\Home"
+
+# 2. Run setup to migrate data and create the junction
 lmstudio-home-manager setup
 
 # 3. Check status
@@ -75,17 +86,33 @@ lmstudio-home-manager status
 lmstudio-home-manager launch
 ```
 
+For a **multi-drive / ProgramData** layout (e.g. large D: drive):
+
+```powershell
+setx LM_STUDIO_HOME "D:\ProgramData\LM Studio"
+lmstudio-home-manager setup
+```
+
+> **Note:** `LM_STUDIO_HOME` and the `[paths.home]` setting define the *base* directory. You can also override `models` and `cache` separately (see Configuration below).
+
 ## Usage
 
 ### Setup Junction/Symlink
 
 ```bash
-# Use the path from config/env var
+# Use the path from config/env var (LM_STUDIO_HOME)
 lmstudio-home-manager setup
 
 # Or specify a custom target
 lmstudio-home-manager setup --target "E:\AI\LMStudio"
 ```
+
+This will:
+
+1. Detect LM Studio’s default data directory (`~/.lmstudio` or `~/.cache/lm-studio`).
+2. Migrate its contents into your configured `home`.
+3. Remove the original directory.
+4. Create a junction/symlink so LM Studio continues to use the new location transparently.[1]
 
 ### Check Status
 
@@ -93,11 +120,14 @@ lmstudio-home-manager setup --target "E:\AI\LMStudio"
 lmstudio-home-manager status
 ```
 
-Output shows:
-- Junction/symlink status and target
-- LM Studio installation location
-- Disk space usage by category (models, cache, etc.)
-- Whether LM Studio is running
+Status includes:
+
+- Junction/symlink status and target.
+- LM Studio installation location.
+- Target directory size and subdirectory sizes (models, cache, etc.).
+- Session cache size and age breakdown.
+- Whether LM Studio is running.
+- Effective paths for `home`, `models`, and `cache` (including overrides).
 
 ### Launch LM Studio
 
@@ -108,6 +138,12 @@ lmstudio-home-manager launch
 # Launch and wait for exit
 lmstudio-home-manager launch --wait
 ```
+
+This:
+
+- Verifies the junction/symlink is valid.
+- Finds the LM Studio executable (or uses `lmstudio.executable_path` if set).
+- Starts LM Studio, optionally waiting for it to exit.
 
 ### Cache Management
 
@@ -124,6 +160,13 @@ lmstudio-home-manager cleanup-cache --force
 # Clean files older than 3 days
 lmstudio-home-manager cleanup-cache --force --older-than-days 3
 ```
+
+The tool will show:
+
+- Total cache size.
+- Threshold (`session_cache_max_gb`).
+- Files by age (today, last week, last month, older).
+- Auto-cleanup status.
 
 ### Configuration
 
@@ -148,21 +191,22 @@ lmstudio-home-manager uninstall --remove-data
 ## Configuration
 
 Configuration is stored in:
+
 - **Windows**: `%APPDATA%\lmstudio-home-manager\lmstudio-home-manager\config.toml`
 - **Linux/macOS**: `~/.config/lmstudio-home-manager/config.toml`
 
-### Example Config
+### Example Config (Windows, Roaming + models on D:)
 
 ```toml
 [paths]
-# Main LM Studio data directory (where data will actually be stored)
-home = "D:\\ProgramData\\LM Studio"
+# Main LM Studio home directory (where data will actually be stored)
+home   = "C:\\Users\\user\\AppData\\Roaming\\LM Studio\\Home"
 
-# Optional: Override path for models only
-# models = "D:\\ProgramData\\LM Studio\\models"
+# Optional: Override path for models only (e.g. large D: drive)
+models = "D:\\SharedContent\\lm-studio\\models"
 
 # Optional: Override path for session cache only
-# cache = "D:\\ProgramData\\LM Studio\\cache"
+cache  = "C:\\Users\\user\\AppData\\Local\\Programs\\LM Studio\\.session_cache"
 
 [cleanup]
 # Maximum allowed size of session cache in GB
@@ -175,8 +219,15 @@ auto_cleanup = false
 cache_retention_days = 7
 
 [lmstudio]
-# Custom path to LM Studio executable (auto-detected if not set)
-# executable_path = "C:\\Users\\Me\\AppData\\Local\\Programs\\LM Studio\\LM Studio.exe"
+# These default paths are usually derived from your home directory.
+# You shouldn't need to change them unless LM Studio is using a custom location.
+default_paths = [
+    "C:\\Users\\user\\.lmstudio",
+    "C:\\Users\\user\\.cache\\lm-studio",
+]
+
+# Optional: Custom path to LM Studio executable (auto-detected if not set)
+# executable_path = "C:\\Users\\user\\AppData\\Local\\Programs\\LM Studio\\LM Studio.exe"
 
 [updates]
 # Check for LM Studio version changes
@@ -186,104 +237,23 @@ check_lmstudio_version = true
 auto_update_junctions = true
 ```
 
-## Environment Variables
+> **Important:**  
+> - `[paths.home]` / `LM_STUDIO_HOME` define the *base* directory for LM Studio data.  
+> - `[paths.models]` and `[paths.cache]` override where **this tool** looks for models and cache. They don’t by themselves move existing data; `setup` is the step that migrates and creates the junction.  
+> - If you change `default_paths`, make sure they exactly match LM Studio’s real data location (e.g. `C:\Users\user\.cache\lm-studio`), including proper backslashes.
 
-| Variable | Description |
-|----------|-------------|
-| `LM_STUDIO_HOME` | Main data directory (overrides config) |
-| `LM_STUDIO_MODELS` | Models directory (optional override) |
-| `LM_STUDIO_CACHE` | Session cache directory (optional override) |
+### Environment Variables
+
+| Variable           | Description                                |
+|--------------------|--------------------------------------------|
+| `LM_STUDIO_HOME`   | Main data directory (overrides config)     |
+| `LM_STUDIO_MODELS` | Models directory (optional override)       |
+| `LM_STUDIO_CACHE`  | Session cache directory (optional override)|
+
+When both env vars and config are present, env vars win for the corresponding path.
 
 ## How It Works
 
 ### Windows (Junctions)
 
-On Windows, this tool creates **directory junctions** (similar to symlinks but for directories). These are transparent to applications:
-
-```
-~\.lmstudio\  (junction) → D:\ProgramData\LM Studio\
-```
-
-LM Studio thinks it's writing to `~\.lmstudio\`, but the data actually goes to your chosen location.
-
-### macOS/Linux (Symlinks)
-
-On Unix systems, standard **symbolic links** are used:
-
-```
-~/.lmstudio  (symlink) → /data/lm-studio/
-```
-
-## Data Migration
-
-When you run `setup`, if LM Studio data already exists in the default location, the tool will:
-
-1. **Check if target has data** - If yes, merge (skip existing files)
-2. **Copy data** to the new location
-3. **Remove original directory**
-4. **Create junction/symlink** pointing to the new location
-
-This ensures no data loss during migration.
-
-## Troubleshooting
-
-### "LM Studio not found"
-
-1. Install LM Studio from https://lmstudio.ai/
-2. Or set the path manually in config:
-   ```toml
-   [lmstudio]
-   executable_path = "C:\\path\\to\\LM Studio.exe"
-   ```
-
-### "Path exists but is not a junction"
-
-Run `setup` to migrate existing data and create the junction:
-```bash
-lmstudio-home-manager setup
-```
-
-### "Failed to create junction"
-
-On older Windows versions, you may need to run as Administrator. Windows 10+ should work without elevation.
-
-### Cache Growing Too Large
-
-1. Check current size: `lmstudio-home-manager cache-status`
-2. Clean old files: `lmstudio-home-manager cleanup-cache --force`
-3. Enable auto-cleanup in config:
-   ```toml
-   [cleanup]
-   auto_cleanup = true
-   session_cache_max_gb = 50
-   ```
-
-## Development
-
-```bash
-# Run with logging
-RUST_LOG=debug cargo run -- status
-
-# Run tests
-cargo test
-
-# Build release
-cargo build --release
-```
-
-## Contributing
-
-Contributions welcome! Please:
-1. Fork the repository
-2. Create a feature branch
-3. Submit a Pull Request
-
-## License
-
-MIT License - see [LICENSE](LICENSE) for details.
-
-## Related
-
-- [LM Studio Bug Tracker Issue #230](https://github.com/lmstudio-ai/lmstudio-bug-tracker/issues/230)
-- [LM Studio](https://lmstudio.ai/)
-
+On Windows, this tool creates **directory

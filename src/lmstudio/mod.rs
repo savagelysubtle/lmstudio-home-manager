@@ -300,6 +300,18 @@ pub fn show_status(config: &AppConfig) -> Result<()> {
     }
     println!();
 
+    // Effective models/cache paths
+    println!("{}", "Paths:".yellow().bold());
+    println!(
+        "  Models path: {}",
+        config.get_models_path().display().to_string().cyan()
+    );
+    println!(
+        "  Cache path:  {}",
+        config.get_session_cache_path().display().to_string().cyan()
+    );
+    println!();
+        
     // LM Studio installation
     println!("{}", "LM Studio Installation:".yellow().bold());
     match find_lmstudio(config) {
